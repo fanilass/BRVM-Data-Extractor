@@ -298,11 +298,38 @@ def badge(val, suffix='%'):
 # SCRAPING & PARSING
 # ══════════════════════════════════════════════════════════════════════════════
 
+BRVM_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (compatible; BRVM-Data-Extractor/4.0)',
+    'Accept': 'text/html,application/pdf,application/xhtml+xml,*/*;q=0.8',
+    'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.7',
+}
+BRVM_RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+
+
+def request_brvm(url: str, read_timeout: int = 20) -> requests.Response:
+    """Effectue un GET avec délai de connexion court et une relance bornée."""
+    timeout = (8, read_timeout)  # (connexion, lecture)
+    last_response = None
+    for attempt in range(2):
+        try:
+            response = requests.get(url, timeout=timeout, headers=BRVM_HEADERS)
+        except requests.RequestException:
+            if attempt == 1:
+                raise
+            time.sleep(0.8)
+            continue
+        if response.status_code in BRVM_RETRYABLE_STATUS and attempt == 0:
+            last_response = response
+            time.sleep(0.8)
+            continue
+        return response
+    return last_response
+
+
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_recent_boc_list() -> list[str]:
     """Scrape la page BRVM pour obtenir les codes des BOC récents."""
-    r = requests.get(BOC_LIST_URL, timeout=20,
-                     headers={'User-Agent':'Mozilla/5.0 (compatible; BRVM-Data-Extractor/4.0)'})
+    r = request_brvm(BOC_LIST_URL)
     r.raise_for_status()
     codes = re.findall(r'BOC_(\d{8})\.pdf', r.text, flags=re.I)
     codes = list(dict.fromkeys(codes))
@@ -315,8 +342,7 @@ def download_pdf(code: str, timeout: int = 25) -> tuple[bytes | None, str, str]:
     """Retourne le PDF et un statut: ok, not_found, ou error (réessayable)."""
     url = PDF_TEMPLATE.format(code=code)
     try:
-        r = requests.get(url, timeout=timeout,
-                         headers={'User-Agent':'Mozilla/5.0 (compatible; BRVM-Data-Extractor/4.0)'})
+        r = request_brvm(url, read_timeout=timeout)
     except requests.RequestException as exc:
         return None, 'error', str(exc)
     if r.status_code in (404, 410):
@@ -1084,17 +1110,47 @@ with st.sidebar:
     # ══════════════════════════════════════════════════════════════════
     if mode == "📅 Bulletins récents":
         st.markdown("#### 📅 Bulletins récents")
-        st.caption("Scrape la liste officielle BRVM")
+        st.caption("Liste officielle BRVM · cache local de 30 minutes")
+        refresh_col, link_col = st.columns([1, 2])
+        with refresh_col:
+            refresh_recent = st.button("↻ Actualiser la liste", key="refresh_boc_list")
+        with link_col:
+            st.markdown(f"[Ouvrir la source officielle ↗]({BOC_LIST_URL})")
+        if refresh_recent:
+            fetch_recent_boc_list.clear()
 
         try:
-            with st.spinner("Chargement liste BRVM..."):
+            with st.spinner("Connexion à bfin.brvm.org… (une relance automatique en cas d’incident)"):
                 recent_codes = fetch_recent_boc_list()
+            list_error = None
+        except requests.ConnectTimeout as exc:
+            recent_codes = []
+            list_error = ("Le délai de connexion à bfin.brvm.org a expiré. Le serveur ou le réseau "
+                          "de l’environnement qui héberge l’application ne répond pas actuellement.")
+            st.caption(f"Détail technique : {exc}")
+        except requests.Timeout as exc:
+            recent_codes = []
+            list_error = "La page BRVM a mis trop de temps à répondre. Réessayez dans quelques instants."
+            st.caption(f"Détail technique : {exc}")
         except requests.RequestException as exc:
             recent_codes = []
-            st.error(f"Impossible de joindre la page BRVM : {exc}")
+            list_error = "La connexion à la page BRVM a échoué. Vérifiez l’accès réseau de l’environnement, puis réessayez."
+            st.caption(f"Détail technique : {exc}")
         except ValueError as exc:
             recent_codes = []
-            st.error(str(exc))
+            list_error = str(exc)
+
+        if list_error:
+            st.error(list_error)
+            st.markdown(f"[Ouvrir la page officielle des bulletins]({BOC_LIST_URL})")
+            local_ok = sorted(
+                (code for code, item in st.session_state.extract_log_dict.items()
+                 if isinstance(item, dict) and item.get('status') == 'ok'),
+                reverse=True,
+            )
+            if local_ok:
+                st.info(f"Vos données restent disponibles : {len(local_ok)} bulletins ont déjà été extraits et enregistrés dans le cache local.")
+            st.caption("Les modes Mois spécifique, Année complète et Intervalle de dates restent disponibles. Ils ne pourront télécharger de nouveaux PDF que si le serveur BRVM est joignable.")
 
         if recent_codes:
             st.caption(f"**{len(recent_codes)}** bulletins disponibles")

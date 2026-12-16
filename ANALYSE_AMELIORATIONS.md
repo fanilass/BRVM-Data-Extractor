@@ -33,3 +33,15 @@
 - Le cache source et le journal restent en format local Parquet/JSON sans copie de sauvegarde automatique versionnée.
 - Les signaux de tendance restent une heuristique non backtestée et doivent être interprétés comme descriptifs.
 - La version v4 a été compilée et ses tests calendaires sont fournis. Une exécution Streamlit de bout en bout doit être faite dans un environnement où `requirements.txt` est installé et avec accès au site de la BRVM.
+
+
+## Correctif complémentaire — délai de connexion aux bulletins récents
+
+Le message `ConnectTimeoutError` indique que l’exécution Streamlit n’a pas établi la connexion TCP à `bfin.brvm.org` avant le délai imparti. L’URL des bulletins répondait lors de la revue du 16 décembre 2026; une panne ponctuelle ou une restriction réseau propre à l’hébergement restent possibles.
+
+Dans le livrable corrigé :
+- les requêtes GET vers la liste et les PDF utilisent un délai séparé (8 s de connexion, lecture bornée) et une relance limitée;
+- le bouton **Actualiser la liste** invalide le cache de liste (30 minutes);
+- les expirations de délai affichent un message compréhensible, un lien vers la source et le rappel que les données déjà enregistrées dans `brvm_data/` restent disponibles.
+
+Cette correction améliore la reprise, mais ne peut pas rendre joignable un serveur BRVM inaccessible depuis le réseau qui héberge Streamlit.

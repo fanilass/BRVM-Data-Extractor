@@ -24,6 +24,14 @@ L’application est une application web Streamlit. Pour l’ouvrir sur un télé
 
 Cette installation ajoute un raccourci plein écran vers le site; ce n’est pas une application native et l’interface ne fonctionne pas hors ligne. Utilisez une adresse HTTPS publique pour un accès mobile fiable.
 
+## Dépannage de la connexion BRVM
+
+Le mode **Bulletins récents** contacte `https://bfin.brvm.org/boc/boc_jour.aspx`. L’application utilise maintenant un délai de connexion de 8 secondes, une relance automatique, puis affiche un diagnostic lisible. Le bouton **Actualiser la liste** vide le cache de 30 minutes et relance la requête.
+
+Si le délai expire encore, cela signale généralement un incident réseau temporaire ou une restriction de sortie réseau sur la machine qui exécute Streamlit. Le navigateur de votre ordinateur et le serveur Streamlit peuvent avoir des accès réseau différents. Les extractions déjà enregistrées dans `brvm_data/` restent disponibles. Les modes par mois, année et intervalle peuvent être utilisés; les nouveaux téléchargements nécessitent toutefois un accès au serveur BRVM.
+
+La page officielle des bulletins est : https://bfin.brvm.org/boc/boc_jour.aspx.
+
 ## Modes
 
 - **Bulletins récents** : lit la page officielle et importe les bulletins listés.
